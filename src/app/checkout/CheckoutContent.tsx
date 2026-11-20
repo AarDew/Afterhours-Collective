@@ -323,32 +323,123 @@ const EmptyCartState: React.FC = () => (
   </div>
 );
 
-// ─── Submission Pending Banner ────────────────────────────────────────────────
+// ─── Submission Confirmation View ───────────────────────────────────────────
 
-const NotYetConnectedBanner: React.FC = () => (
-  <div
-    role="status"
-    aria-live="polite"
-    className="rounded-[2px] border border-[#2E2E2E] bg-[#181818] p-5 space-y-3 text-center"
-  >
-    <div className="flex items-center justify-center gap-2 text-[#D94A36]">
-      <PackageCheck className="w-5 h-5" aria-hidden />
-      <span className="font-[family-name:var(--font-display)] text-base font-bold uppercase tracking-wide text-white">
-        Shipping Details Received
-      </span>
-    </div>
-    <p className="text-xs text-[#8D8D8D] leading-relaxed max-w-sm mx-auto">
-      Your shipping information has been validated. Payment processing will be
-      connected in the next development phase. Your bag remains saved and no
-      charge has been made.
-    </p>
-    <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
-      <Button variant="obsidian" size="sm" href="/shop">
-        Continue Shopping
-      </Button>
-      <Button variant="ghost" size="sm" href="/">
-        Return Home
-      </Button>
+interface ConfirmedOrder {
+  orderId: string;
+  customerName: string;
+  customerEmail: string;
+  subtotal: number;
+  shippingCost: number;
+  totalAmount: number;
+  itemCount: number;
+  status: string;
+  paymentStatus: string;
+  shippingAddress: {
+    addressLine: string;
+    apartment?: string | null;
+    city: string;
+    state: string;
+    pincode: string;
+  };
+  createdAt: string;
+}
+
+const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) => (
+  <div className="min-h-[70vh] bg-[#111111] flex items-center justify-center px-4 py-16">
+    <div className="max-w-lg w-full bg-[#161616] border border-[#242424] rounded-[2px] p-6 sm:p-8 space-y-6 text-white animate-in fade-in duration-300">
+      <div className="text-center space-y-2">
+        <div className="w-14 h-14 rounded-full bg-[#1A1A1A] border border-[#2E2E2E] flex items-center justify-center text-[#D94A36] mx-auto">
+          <PackageCheck className="w-7 h-7" aria-hidden />
+        </div>
+        <p className="text-[10px] font-semibold tracking-[0.25em] uppercase text-[#D94A36]">
+          ORDER CONFIRMED • PENDING PAYMENT
+        </p>
+        <h1 className="font-[family-name:var(--font-display)] text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white">
+          Order Logged in Registry
+        </h1>
+        <p className="text-xs text-[#8D8D8D]">
+          Your order has been recorded in the Afterhours Collective database.
+        </p>
+      </div>
+
+      {/* Order Reference Box */}
+      <div className="p-4 bg-[#121212] border border-[#2A2A2A] rounded-[2px] text-center space-y-1">
+        <span className="text-[10px] font-semibold tracking-widest uppercase text-[#8D8D8D]">
+          Order Reference
+        </span>
+        <p className="font-[family-name:var(--font-display)] text-xl sm:text-2xl font-bold tracking-wider text-white">
+          {order.orderId}
+        </p>
+      </div>
+
+      {/* Order Summary Details */}
+      <div className="space-y-3 border-t border-b border-[#242424] py-4 text-xs">
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Collector Name</span>
+          <span className="text-white font-medium">{order.customerName}</span>
+        </div>
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Confirmation Contact</span>
+          <span className="text-white font-medium">{order.customerEmail}</span>
+        </div>
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Shipping Destination</span>
+          <span className="text-white font-medium text-right max-w-[220px] truncate">
+            {order.shippingAddress.addressLine}, {order.shippingAddress.city},{" "}
+            {order.shippingAddress.state} {order.shippingAddress.pincode}
+          </span>
+        </div>
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Item Count</span>
+          <span className="text-white font-medium">{order.itemCount} pieces</span>
+        </div>
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Subtotal</span>
+          <span className="text-white font-medium">₹{order.subtotal.toLocaleString("en-IN")}</span>
+        </div>
+        <div className="flex justify-between text-[#8D8D8D]">
+          <span>Shipping</span>
+          <span className="text-white font-medium">
+            {order.shippingCost === 0 ? (
+              <span className="text-[#22C55E]">Free Express</span>
+            ) : (
+              `₹${order.shippingCost.toLocaleString("en-IN")}`
+            )}
+          </span>
+        </div>
+        <div className="flex justify-between pt-2 border-t border-[#222222] font-semibold text-sm">
+          <span className="text-white uppercase tracking-wider">Total</span>
+          <span className="font-[family-name:var(--font-display)] text-lg text-white">
+            ₹{order.totalAmount.toLocaleString("en-IN")}
+          </span>
+        </div>
+      </div>
+
+      {/* Honest Phase 2 Disclaimer Banner */}
+      <div className="p-4 bg-[#1A1814] border border-[#443820] rounded-[2px] space-y-1.5 text-xs">
+        <div className="flex items-center gap-2 text-[#F59E0B]">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span className="font-semibold uppercase tracking-wider text-[11px]">
+            Payment Gateway Pending (Phase 3)
+          </span>
+        </div>
+        <p className="text-[11px] text-[#C4B59D] leading-relaxed">
+          Your order record has been persisted in PostgreSQL with status{" "}
+          <strong className="text-white">pending</strong> and payment status{" "}
+          <strong className="text-white">unpaid</strong>. Razorpay and UPI checkout will be wired
+          in Phase 3. No funds have been debited.
+        </p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3 pt-2">
+        <Button variant="primary" size="md" href="/shop" className="w-full justify-center">
+          Explore More Pieces
+        </Button>
+        <Button variant="obsidian" size="md" href="/" className="w-full justify-center">
+          Return Home
+        </Button>
+      </div>
     </div>
   </div>
 );
@@ -356,7 +447,7 @@ const NotYetConnectedBanner: React.FC = () => (
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export const CheckoutContent: React.FC = () => {
-  const { cart, cartSubtotal, cartCount } = useStore();
+  const { cart, cartSubtotal, cartCount, clearCart } = useStore();
 
   const [form, setForm] = useState<ShippingForm>({
     fullName: "",
@@ -374,6 +465,8 @@ export const CheckoutContent: React.FC = () => {
   const [touched, setTouched] = useState<Partial<Record<keyof ShippingForm, boolean>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<ConfirmedOrder | null>(null);
 
   // ── Derived totals (computed from trusted store state) ────────────────────
   const qualifiesForFreeShipping = cartSubtotal >= FREE_SHIPPING_THRESHOLD;
@@ -435,13 +528,60 @@ export const CheckoutContent: React.FC = () => {
       }
 
       setIsSubmitting(true);
-      // Phase 1 boundary: no real server call — show confirmation UI
-      setTimeout(() => {
-        setIsSubmitting(false);
-        setSubmitted(true);
-      }, 800);
+      setSubmitError(null);
+
+      // Submit to server-side checkout route
+      const payload = {
+        items: cart.map((item) => ({
+          productId: item.product.id,
+          quantity: item.quantity,
+          sizeId: item.selectedSize?.id,
+          variantId: item.selectedVariant?.id,
+        })),
+        customer: {
+          fullName: form.fullName,
+          email: form.email,
+          phone: form.phone,
+        },
+        shipping: {
+          addressLine: form.addressLine,
+          apartment: form.apartment,
+          city: form.city,
+          state: form.state,
+          pincode: form.pincode,
+        },
+      };
+
+      fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.success) {
+            const errorMsg =
+              data?.error || "We were unable to place your order. Please try again.";
+            setSubmitError(errorMsg);
+            setIsSubmitting(false);
+            return;
+          }
+
+          setConfirmedOrder(data.order);
+          setSubmitted(true);
+          clearCart();
+          setIsSubmitting(false);
+        })
+        .catch((err) => {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : "A network error occurred while communicating with the store.";
+          setSubmitError(msg);
+          setIsSubmitting(false);
+        });
     },
-    [form, isSubmitting]
+    [form, isSubmitting, cart, clearCart]
   );
 
   // ── Early returns after all hooks ─────────────────────────────────────────
@@ -452,14 +592,8 @@ export const CheckoutContent: React.FC = () => {
   }
 
   // Submitted state
-  if (submitted) {
-    return (
-      <div className="min-h-[70vh] bg-[#111111] flex items-center justify-center px-4 py-24">
-        <div className="max-w-sm w-full">
-          <NotYetConnectedBanner />
-        </div>
-      </div>
-    );
+  if (submitted && confirmedOrder) {
+    return <OrderConfirmationView order={confirmedOrder} />;
   }
 
   return (
@@ -524,6 +658,30 @@ export const CheckoutContent: React.FC = () => {
                   transit insurance.
                 </p>
               </div>
+
+              {/* Recoverable Submission Error */}
+              {submitError && (
+                <div
+                  role="alert"
+                  className="mb-6 p-4 bg-[#201010] border border-[#D94A36] rounded-[2px] flex items-start gap-3 animate-in fade-in"
+                >
+                  <AlertCircle className="w-5 h-5 text-[#D94A36] shrink-0 mt-0.5" aria-hidden />
+                  <div className="flex-1 text-xs">
+                    <p className="font-semibold text-white uppercase tracking-wider">
+                      Order Placement Failed
+                    </p>
+                    <p className="text-[#D8D2C8] mt-1 leading-relaxed">{submitError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubmitError(null)}
+                    className="text-[#8D8D8D] hover:text-white text-xs font-semibold uppercase tracking-wider transition-colors px-1 py-0.5"
+                    aria-label="Dismiss error"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
               {/* Contact */}
               <fieldset className="space-y-4 mb-8">

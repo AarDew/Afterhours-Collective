@@ -2,18 +2,27 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ChevronRight, ArrowLeft } from "lucide-react";
+import { ChevronRight, ArrowLeft, AlertCircle, RefreshCw } from "lucide-react";
 import { mockProducts } from "@/data/mock-data";
+import { getProductBySlug, getProducts } from "@/lib/supabase/products";
 import { ProductGallery } from "@/components/product/ProductGallery";
 import { ProductInfo } from "@/components/product/ProductInfo";
 import { ProductCard } from "@/components/product/ProductCard";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { Button } from "@/components/ui/Button";
+
+export const instant = false;
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
 }
 
 export async function generateStaticParams() {
+  const { data } = await getProducts();
+  if (data && data.length > 0) {
+    return data.map((product) => ({ slug: product.slug }));
+  }
+  // Safe build-time fallback when building in offline/unconfigured environments
   return mockProducts.map((product) => ({
     slug: product.slug,
   }));
@@ -23,7 +32,7 @@ export async function generateMetadata({
   params,
 }: ProductPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const product = mockProducts.find((p) => p.slug === slug);
+  const { data: product } = await getProductBySlug(slug);
 
   if (!product) {
     return {
@@ -44,14 +53,50 @@ export async function generateMetadata({
 
 export default async function ProductDetailPage({ params }: ProductPageProps) {
   const { slug } = await params;
-  const product = mockProducts.find((p) => p.slug === slug);
+  const { data: product, error } = await getProductBySlug(slug);
+
+  if (error) {
+    return (
+      <div className="min-h-[70vh] bg-[#111111] flex items-center justify-center px-4 py-20 text-white">
+        <div className="max-w-md w-full bg-[#181818] border border-[#2E2E2E] p-8 text-center rounded-[2px] space-y-4">
+          <div className="w-12 h-12 rounded-full bg-[#201010] border border-[#D94A36] flex items-center justify-center mx-auto text-[#D94A36]">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <span className="text-[10px] font-semibold tracking-[0.25em] uppercase text-[#D94A36]">
+            Database Error
+          </span>
+          <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold uppercase text-white tracking-wide">
+            Collectible Unavailable
+          </h1>
+          <p className="text-xs text-[#8D8D8D] leading-relaxed">
+            Could not fetch this piece from the store database:
+            <br />
+            <span className="text-[#D8D2C8] mt-2 block font-mono text-[11px] p-2 bg-[#121212] rounded border border-[#222222]">
+              {error}
+            </span>
+          </p>
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Button variant="primary" size="sm" href={`/products/${slug}`}>
+              <RefreshCw className="w-3.5 h-3.5 mr-1 inline" />
+              Retry Connection
+            </Button>
+            <Button variant="obsidian" size="sm" href="/shop">
+              Browse Catalog
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!product) {
     notFound();
   }
 
   // Related products from same fandom or format (excluding current product)
-  const relatedProducts = mockProducts
+  const { data: allProducts } = await getProducts();
+  const catalog = allProducts && allProducts.length > 0 ? allProducts : [];
+  const relatedProducts = catalog
     .filter(
       (p) =>
         p.id !== product.id &&

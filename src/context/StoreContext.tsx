@@ -19,6 +19,7 @@ interface StoreContextType {
   ) => void;
   removeFromCart: (cartItemId: string) => void;
   updateQuantity: (cartItemId: string, newQty: number) => void;
+  clearCart: () => void;
   cartCount: number;
   cartSubtotal: number;
   isCartOpen: boolean;
@@ -135,6 +136,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
     setCart((prev) => prev.filter((item) => item.id !== cartItemId));
   };
 
+  const clearCart = () => {
+    setCart([]);
+  };
+
   const updateQuantity = (cartItemId: string, newQty: number) => {
     if (newQty <= 0) {
       removeFromCart(cartItemId);
@@ -175,6 +180,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         addToCart,
         removeFromCart,
         updateQuantity,
+        clearCart,
         cartCount,
         cartSubtotal,
         isCartOpen,

@@ -146,3 +146,13 @@ CREATE POLICY "Service role manages order items"
   The application uses `isSupabaseConfigured()` in `src/lib/supabase/server.ts`.
   When environment variables are unconfigured or placeholder values are present, the client safely returns `null` without fabricating fake DB data.
   The storefront continues to use the existing static dataset in `src/data/mock-data.ts`.
+
+---
+
+## 5. Phase 2B: Persistent Order Creation & Atomicity
+
+The `/api/checkout` Route Handler enforces server-authoritative pricing and atomic order persistence:
+1. **Server Validation**: Quantities, Indian mobile format, 6-digit PIN code, and stock status are verified before writing to the database.
+2. **Authoritative Pricing**: Unit prices and variant deltas are fetched from the `products` table. Browser-submitted prices are ignored.
+3. **Atomic Consistency**: Orders and their corresponding `order_items` are persisted. If line-item insertion fails, the parent order is immediately rolled back via a cascade cleanup delete, ensuring no orphaned orders exist.
+4. **Least Privilege**: The endpoint runs on the server using `createAdminClient()`. Anonymous public users have zero direct read/write permissions to `orders` and `order_items` under Row-Level Security.

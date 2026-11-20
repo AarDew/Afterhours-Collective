@@ -14,7 +14,11 @@ import {
 import { mockProducts } from "@/data/mock-data";
 import { ProductCard } from "@/components/product/ProductCard";
 import { Button } from "@/components/ui/Button";
-import { ProductSortOption } from "@/types";
+import { Product, ProductSortOption } from "@/types";
+
+interface ShopContentProps {
+  initialProducts?: Product[];
+}
 
 const FORMAT_OPTIONS = [
   { label: "ALL FORMATS", value: "all" },
@@ -49,9 +53,11 @@ const SORT_OPTIONS: { label: string; value: ProductSortOption }[] = [
   { label: "Most Popular", value: "popularity" },
 ];
 
-const ShopContentInner: React.FC = () => {
+const ShopContentInner: React.FC<ShopContentProps> = ({ initialProducts }) => {
   const searchParams = useSearchParams();
   const router = useRouter();
+
+  const products = initialProducts ?? mockProducts;
 
   // URL Query param initialization
   const initialType = searchParams.get("type") || "all";
@@ -70,7 +76,7 @@ const ShopContentInner: React.FC = () => {
 
   // Filtering and Sorting logic
   const filteredAndSortedProducts = useMemo(() => {
-    return mockProducts
+    return products
       .filter((product) => {
         // Format filter
         if (selectedType !== "all" && product.productType !== selectedType) {
@@ -133,6 +139,7 @@ const ShopContentInner: React.FC = () => {
         }
       });
   }, [
+    products,
     selectedType,
     selectedFandom,
     pricePreset,
@@ -411,7 +418,7 @@ const ShopContentInner: React.FC = () => {
             <span className="text-white font-semibold">
               {filteredAndSortedProducts.length}
             </span>{" "}
-            of {mockProducts.length} collectibles
+            of {products.length} collectibles
           </p>
 
           <p className="text-[11px] text-[#666666] hidden sm:block">
@@ -599,7 +606,12 @@ const ShopContentInner: React.FC = () => {
   );
 };
 
-export const ShopContent: React.FC = () => {
+export const ShopContent: React.FC<ShopContentProps> = ({ initialProducts }) => {
   const searchParams = useSearchParams();
-  return <ShopContentInner key={searchParams.toString()} />;
+  return (
+    <ShopContentInner
+      key={searchParams.toString()}
+      initialProducts={initialProducts}
+    />
+  );
 };
