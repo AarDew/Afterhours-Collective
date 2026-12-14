@@ -546,3 +546,58 @@ When implementing this design:
 - Keep the working brand name, colours, typography, and copy easy to update.
 
 **Primary design principle:** Make products feel display-worthy, make collecting feel personal, and make the community worth returning to.
+
+---
+
+## 12. Implemented Design System Mapping (Codebase Reality)
+
+> Added during Codex handover. All original specifications in Sections 1–11 above remain the aesthetic source of truth; this section maps those specifications to what is actually implemented in `src/`.
+
+### 12.1 Implemented Tokens & Typography (`src/app/globals.css`, `src/app/layout.tsx`)
+
+- **CSS Theme Tokens** (`@theme` in `src/app/globals.css`):
+  - `--color-obsidian: #111111` (body background, primary dark canvas)
+  - `--color-charcoal: #1A1A1A` (secondary surfaces, cards, inputs)
+  - `--color-warm-ivory: #F5F2EC` (editorial light contrast sections, e.g., `BrandStory`)
+  - `--color-muted-stone: #D8D2C8` (borders on light surfaces, muted text on dark)
+  - `--color-ember-red: #D94A36` (primary CTA fill, active borders, selection highlight, diamond logo mark)
+  - `--color-soft-grey: #8D8D8D` (metadata, secondary copy)
+  - Additional surface shades used in components: `#0D0D0D` (Footer), `#0E0E0E` / `#0F0F0F` (alternating home sections), `#141414` / `#161616` / `#181818` (drawers, cards, borders `#222222`–`#2E2E2E`).
+- **Fonts** (`next/font/google` in `src/app/layout.tsx`):
+  - Display (`--font-display`): `Oswald` (weights 400, 500, 600, 700), applied via `font-[family-name:var(--font-display)]`, uppercase tracking.
+  - Interface (`--font-sans`): `Inter` (weights 300, 400, 500, 600, 700), default body font.
+- **Currency & Locale Formatting**: Prices formatted in INR (`₹`) using `en-IN` locale (`Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 })` in `PriceTag.tsx` and `.toLocaleString("en-IN")` in `CheckoutContent.tsx` / `CartDrawer.tsx`).
+
+### 12.2 Geometry, Layout & Motion Implemented
+
+- **Corner Radius**: Sharp gallery feel using `rounded-[2px]` across cards, buttons, badges, inputs, and drawers (plus `rounded-full` only for status dots, circular icon buttons, and quantity badges).
+- **Grid & Container**: `max-w-7xl mx-auto px-4 sm:px-6 lg:px-8` for storefront/catalog; `max-w-6xl` for checkout.
+- **Animations & Interactions**:
+  - Subtle hover image scale (`group-hover:scale-[1.02]` to `1.05`, `duration-500`–`700`).
+  - Dual-state hover swap on `ProductCard` (`images.secondary` on mouse enter) and interactive `LIGHT OFF` / `LIGHT ON` opacity crossfade on `IlluminatedFrameFeature` and `ProductGallery`.
+  - Sticky header scroll elevation (`isScrolled` backdrop blur in `Navbar.tsx`).
+  - Global `@media (prefers-reduced-motion: reduce)` rule in `src/app/globals.css` collapsing animation/transition durations to `0.01ms`.
+
+### 12.3 Implemented Reusable Components
+
+| Component | Path | Status & Purpose |
+|---|---|---|
+| `Button` | `src/components/ui/Button.tsx` | Variants: `primary`, `secondary`, `obsidian`, `outline`, `ghost`; sizes `sm`, `md`, `lg`; supports internal `Link`, external `<a>`, or `<button>` |
+| `Badge` | `src/components/ui/Badge.tsx` | Variants: `ember`, `stone`, `charcoal`, `ivory`, `outline` |
+| `PriceTag` | `src/components/ui/PriceTag.tsx` | INR formatting with optional strikethrough `originalPrice`, `lightMode` prop |
+| `SectionHeading` | `src/components/ui/SectionHeading.tsx` | Eyebrow, Oswald display title, subtitle, optional action link, `lightMode` / `centered` |
+| `ToastNotification` | `src/components/ui/Toast.tsx` | Fixed bottom-right toast wired to `StoreContext` (`cart` / `wishlist` / `info`) |
+| `ProductCard` | `src/components/product/ProductCard.tsx` | 4:5 media, hover state swap for reveal frames, wishlist toggle, edition overlay, INR price |
+| `ProductGallery` | `src/components/product/ProductGallery.tsx` | Multi-view gallery, `LIGHT OFF` / `LIGHT ON` state switcher, thumbnails, fullscreen modal |
+| `ProductInfo` | `src/components/product/ProductInfo.tsx` | Size & finish variant selectors with dynamic pricing, quantity (1–10), Add to Bag, accordions |
+| `CartDrawer` | `src/components/cart/CartDrawer.tsx` | Slide-over bag, ₹2,500 free shipping progress bar, quantity controls, `/checkout` handoff |
+| `AnnouncementBar`, `Navbar`, `Footer` | `src/components/layout/*` | Global storefront chrome |
+| Homepage Sections | `src/components/home/*` | `HeroSection`, `FandomDiscovery`, `IlluminatedFrameFeature`, `FigureFeature`, `NewDrops`, `WallOfFamePreview`, `BrandStory`, `DropAlertSignup` |
+
+### 12.4 Design Decisions That Must Be Preserved
+
+1. **Dark Obsidian / Warm Ivory Rhythm**: Keep `#111111` dominant for gallery framing and contrast it with `#F5F2EC` (`BrandStory`) rather than turning the site into a flat dark slab or white template.
+2. **Restrained Ember Red**: Reserve `#D94A36` for primary actions, active selections, and subtle indicators.
+3. **Honest Physical Representation**: Reveal frames explicitly label `LIGHT OFF • DAYLIGHT STATE` and `LIGHT ON • REVEAL STATE` as visual state comparisons, and checkout explicitly states when payment gateway integration is pending.
+4. **Placeholder & Unimplemented UI Elements**: Several navigation/footer links (`#account`, `#wishlist`, `#wall-of-fame-full`, `#submit-setup`, `#about`, `#support`, `#privacy`, `#terms`, `#returns`) and `DropAlertSignup` are visual placeholders until later phases—do not present them as live features.
+

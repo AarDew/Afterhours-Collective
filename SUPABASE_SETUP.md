@@ -156,3 +156,21 @@ The `/api/checkout` Route Handler enforces server-authoritative pricing and atom
 2. **Authoritative Pricing**: Unit prices and variant deltas are fetched from the `products` table. Browser-submitted prices are ignored.
 3. **Atomic Consistency**: Orders and their corresponding `order_items` are persisted. If line-item insertion fails, the parent order is immediately rolled back via a cascade cleanup delete, ensuring no orphaned orders exist.
 4. **Least Privilege**: The endpoint runs on the server using `createAdminClient()`. Anonymous public users have zero direct read/write permissions to `orders` and `order_items` under Row-Level Security.
+
+---
+
+## 6. Seeding, Persistence Verification & Further Documentation
+
+1. **Seed Catalog & Wall of Fame**:
+   ```bash
+   node scripts/seed.mjs
+   ```
+   Transpiles `src/data/mock-data.ts` in memory and upserts the 12 products into `public.products` and 3 approved entries into `public.wall_of_fame` using `SUPABASE_SERVICE_ROLE_KEY`.
+2. **Verify Order Persistence & Cascade Cleanup**:
+   ```bash
+   node scripts/test-order.mjs
+   ```
+   Inserts a synthetic `TEST-*` order and `order_items` row directly via `SUPABASE_SERVICE_ROLE_KEY`, verifies the relational read, and deletes the parent order to confirm `ON DELETE CASCADE`.
+3. **Detailed Documentation**:
+   - Schema, indexes, constraints, ER diagram, and migration order: [`docs/DATABASE.md`](docs/DATABASE.md)
+   - Security boundaries, RLS guarantees, and Phase 2C/3 Razorpay requirements: [`docs/SECURITY.md`](docs/SECURITY.md)
