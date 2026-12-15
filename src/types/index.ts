@@ -27,12 +27,15 @@ export interface ProductSizeOption {
   label: string;
   dimensions: string;
   price: number;
+  inStock?: boolean;
 }
 
 export interface ProductVariantOption {
   id: string;
   name: string;
   priceDelta?: number;
+  inStock?: boolean;
+  compatibleSizeIds?: string[];
 }
 
 export interface Product {

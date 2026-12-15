@@ -14,48 +14,9 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { Button } from "@/components/ui/Button";
+import { FREE_SHIPPING_THRESHOLD, INDIAN_STATES, PINCODE_RE, STANDARD_SHIPPING_FEE } from "@/lib/checkout";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-
-const FREE_SHIPPING_THRESHOLD = 2500;
-const INDIAN_STATES = [
-  "Andhra Pradesh",
-  "Arunachal Pradesh",
-  "Assam",
-  "Bihar",
-  "Chhattisgarh",
-  "Goa",
-  "Gujarat",
-  "Haryana",
-  "Himachal Pradesh",
-  "Jharkhand",
-  "Karnataka",
-  "Kerala",
-  "Madhya Pradesh",
-  "Maharashtra",
-  "Manipur",
-  "Meghalaya",
-  "Mizoram",
-  "Nagaland",
-  "Odisha",
-  "Punjab",
-  "Rajasthan",
-  "Sikkim",
-  "Tamil Nadu",
-  "Telangana",
-  "Tripura",
-  "Uttar Pradesh",
-  "Uttarakhand",
-  "West Bengal",
-  "Andaman and Nicobar Islands",
-  "Chandigarh",
-  "Dadra and Nagar Haveli and Daman and Diu",
-  "Delhi",
-  "Jammu and Kashmir",
-  "Ladakh",
-  "Lakshadweep",
-  "Puducherry",
-];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -84,7 +45,6 @@ interface FormErrors {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^[6-9]\d{9}$/; // Indian mobile: starts 6-9, 10 digits
-const PINCODE_RE = /^\d{6}$/;
 
 function validateForm(form: ShippingForm): FormErrors {
   const errors: FormErrors = {};
@@ -470,7 +430,7 @@ export const CheckoutContent: React.FC = () => {
 
   // ── Derived totals (computed from trusted store state) ────────────────────
   const qualifiesForFreeShipping = cartSubtotal >= FREE_SHIPPING_THRESHOLD;
-  const shippingCost = qualifiesForFreeShipping ? 0 : 199;
+  const shippingCost = qualifiesForFreeShipping ? 0 : STANDARD_SHIPPING_FEE;
   const orderTotal = cartSubtotal + shippingCost;
 
   // ── Form handlers — defined unconditionally before any early return ────────

@@ -15,7 +15,7 @@ Welcome to **Afterhours Collective**. This document is your self-contained start
 ## 2. Current Git State
 
 - **Branch**: `main` (`origin/main`: `https://github.com/AarDew/Afterhours-Collective.git`)
-- **Latest Commit**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
+- **Phase 2B Implementation Commit**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
 - **Recent History**:
   - `6f028c4` / `46fcad1`: Initial Create Next App setup
   - `f9b6f4c`: Build storefront and product detail pages (Phase 1)
@@ -32,7 +32,7 @@ Welcome to **Afterhours Collective**. This document is your self-contained start
 - **Live Catalog (`/shop`)**: Server-fetched from Supabase `public.products` via `getProducts()`, with client-side filtering (format, fandom, price presets, stock, search), sorting, active filter chips, and mobile filter drawer. Fails loudly with `Catalog Unavailable` on DB error.
 - **Live Product Detail (`/products/[slug]`)**: Server-fetched via `getProductBySlug()`, featuring `ProductGallery` (`LIGHT OFF`/`LIGHT ON` state switcher + fullscreen modal), `ProductInfo` (size & finish variant selectors with dynamic INR pricing, quantity `1..10`, accordions), and complementary pieces.
 - **Cart & Wishlist (`StoreContext`)**: `localStorage`-persisted cart (`afterhours_cart_v1`) & wishlist (`afterhours_wishlist_v1`), `CartDrawer` with `₹2,500` free-shipping progress bar, and toast notifications.
-- **Guest Checkout (`POST /api/checkout` + `/checkout`)**: Validates Indian contact/address inputs, queries authoritative product/size/variant prices and `in_stock` from Supabase via `createAdminClient()`, calculates shipping (`>= ₹2,500` free, else `₹199`), persists `orders` (`status: 'pending'`, `payment_status: 'unpaid'`) and `order_items` with parent-delete rollback guard, and displays `OrderConfirmationView` with an honest Phase 2 notice.
+- **Guest Checkout (`POST /api/checkout` + `/checkout`)**: Validates Indian contact/address inputs, queries authoritative product/size/variant prices and `in_stock` from Supabase via `createAdminClient()`, calculates shipping (`>= ₹2,500` free, else `₹199`), persists `orders` (`status: 'pending'`, `payment_status: 'unpaid'`) and `order_items` through the transactional `create_order_atomic` RPC, and displays `OrderConfirmationView` with an honest Phase 2 notice.
 - **Scripts**: `scripts/seed.mjs` (upserts 12 products + 3 Wall of Fame rows) and `scripts/test-order.mjs` (tests direct Supabase order + cascade delete).
 
 ### Unfinished / Planned
@@ -57,8 +57,7 @@ Welcome to **Afterhours Collective**. This document is your self-contained start
 | Area | Issue / Debt | Severity |
 |---|---|---|
 | Verification | In the handover session, `npx tsc --noEmit` passed (`0` errors), but `eslint` timed out in sandbox and `npm run build` / `scripts/test-order.mjs` were not run. Run `npm run lint`, `npm run build`, and `node scripts/test-order.mjs` first! | High |
-| Checkout API | Invalid `sizeId` or `variantId` silently falls back to base product price instead of returning `400`. | Medium |
-| Checkout Atomicity | Uses compensating `DELETE` on `orders` instead of a PostgreSQL ACID RPC; no rate limiting on `POST /api/checkout`. | Medium |
+| Checkout Deployment | Apply and verify the RPC in an approved test project. Rate limiting remains open. | Medium |
 | Checkout UX Copy | Button says `Continue to Review` and breadcrumb shows `Shipping -> Review -> Payment`, yet submitting immediately creates an order and clears the cart. | Low–Medium |
 | Cart Context | `StoreContext.addToCart` does not clamp combined quantity at `10` (server rejects `> 10`), and synchronous `localStorage` read inside `useState` risks SSR hydration warnings. | Medium |
 | Navbar / Links | Mobile drawer in `Navbar.tsx` has hardcoded `WISHLIST (1)` (`#wishlist`) and `#account`; desktop Heart links to `/shop`; Footer & `WallOfFamePreview` contain `#` placeholder anchors. | Low–Medium |
@@ -90,7 +89,7 @@ Welcome to **Afterhours Collective**. This document is your self-contained start
 
 ## 8. Recommended Immediate Next Task
 
-**Implement Phase 2C: Razorpay Payment Integration & Verification** (preceded by running `npm run lint`, `npm run build`, and `node scripts/test-order.mjs` to establish a clean baseline):
+Verify the Phase 2B gates in [Testing](TESTING.md) before starting **Phase 2C: Razorpay Payment Integration & Verification**.
 1. Create a SQL migration (`supabase/migrations/002_razorpay_payments.sql` + sync `SUPABASE_SETUP.md` and `src/lib/supabase/types.ts`) adding `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`, `paid_at` to `public.orders` and a `public.payment_events` table for webhook idempotency.
 2. Add Razorpay server order creation (in paise from server `total_amount`), `POST /api/payments/razorpay/verify` (HMAC-SHA256 with `crypto.timingSafeEqual`), and `POST /api/webhooks/razorpay` (raw-body signature check).
 3. Wire Razorpay Checkout modal into `CheckoutContent.tsx` so cart clears upon verified payment (keeping retry-safe order state if payment is cancelled/failed).

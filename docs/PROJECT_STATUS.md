@@ -1,8 +1,8 @@
 # Project Status — Afterhours Collective
 
 - **Current Git Branch**: `main` (tracking `origin/main` at `https://github.com/AarDew/Afterhours-Collective.git`)
-- **Latest Commit Hash**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
-- **Current Milestone**: **Phase 2B Complete** (Storefront + Supabase Catalog + Authoritative Order Creation)
+- **Phase 2B Implementation Commit**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
+- **Current Milestone**. Phase 2B stabilization is implemented. The hosted checkout smoke test and RPC rollback verification await a separate Supabase test project.
 - **Next Milestone**: **Phase 2C / Phase 3** (Razorpay Payment Gateway Integration, Signature Verification & Webhooks)
 
 ---
@@ -47,7 +47,7 @@
   - `src/lib/supabase/types.ts` and `SUPABASE_SETUP.md` SQL + RLS definitions.
   - `scripts/seed.mjs` to seed 12 products and 3 Wall of Fame items.
 - **Pending Functionality**:
-  - Numbered `.sql` files in `supabase/migrations/` (SQL currently lives only in `SUPABASE_SETUP.md`).
+  - A numbered migration for the base schema (the base schema lives in `SUPABASE_SETUP.md`; the checkout RPC has a numbered migration).
 - **Verification Status**: **Implemented (TypeScript verified; live Supabase DB state not directly inspected during handover)**.
 - **Relevant Files**: `src/app/checkout/page.tsx`, `src/app/checkout/CheckoutContent.tsx`, `src/lib/supabase/server.ts`, `src/lib/supabase/types.ts`, `SUPABASE_SETUP.md`, `scripts/seed.mjs`, `.env.example`.
 
@@ -56,21 +56,20 @@
 - **Completed Functionality**:
   - `src/lib/supabase/products.ts` (`getProducts`, `getProductBySlug`, `mapDatabaseProductToProduct`).
   - `/shop` and `/products/[slug]` fetch from Supabase and display explicit error states if DB fails (no silent mock fallback).
-  - `POST /api/checkout` (`src/app/api/checkout/route.ts`) validates inputs, reads authoritative prices/variants/stock from `public.products` via `createAdminClient()`, computes `shippingCost` (`>= ₹2,500` free else `₹199`), inserts `orders` (`pending` / `unpaid`) + `order_items`, and deletes parent order if item insert fails.
+  - `POST /api/checkout` validates product options and stock, calculates totals in paise, and invokes `create_order_atomic` to write the pending, unpaid order and items in a single PostgreSQL transaction.
   - `CheckoutContent.tsx` calls `POST /api/checkout`, clears cart on success, and renders `OrderConfirmationView` with Phase 2 payment-pending notice.
   - `scripts/test-order.mjs` added for direct DB persistence & cascade cleanup verification.
 - **Pending Functionality**:
-  - Moving `orders` + `order_items` insertion into an atomic PostgreSQL RPC function.
-  - Rejecting invalid `sizeId` / `variantId` explicitly (currently falls back to base price).
+  - Apply the RPC migration and verify it against an explicitly approved test project.
   - Rate limiting on `POST /api/checkout`.
   - Checkout UI copy cleanup (`Continue to Review` button / `Shipping -> Review -> Payment` breadcrumb currently skips straight to order creation).
 - **Verification Status**: **Implemented (TypeScript verified via `npx tsc --noEmit`; `scripts/test-order.mjs` and live `POST /api/checkout` HTTP tests were not executed in this offline handover session)**.
 - **Relevant Files**: `src/app/api/checkout/route.ts`, `src/lib/supabase/products.ts`, `src/app/shop/page.tsx`, `src/app/products/[slug]/page.tsx`, `src/app/checkout/CheckoutContent.tsx`, `scripts/test-order.mjs`.
 
 ### Next.js Security & Build Configuration Status
-- **Installed Version**: `next@16.4.2` and `eslint-config-next@16.4.2` (present since initial commit `6f028c4`).
+- **Pinned Version**. `next@16.4.5` and `eslint-config-next@16.4.5`. The [Next.js 16.4.5 release](https://github.com/vercel/next.js/releases/tag/v16.4.5) patches the seven Next.js advisories flagged on the former 16.4.2 pin.
 - **Commit `7cd6e08` Change**: Updated `package.json` `"build"` script from `"next build"` to `"next build --webpack"`.
-- **Verification Status**: `npm audit` / advisory checks require network access and were **not verified** in this handover. Recommend running `npm audit` and checking latest Next.js 16.x security advisories before production launch.
+- **Dependency audit**. `npm audit --omit=dev` reported zero vulnerabilities. The full audit still reported eight development dependency findings, including critical `cross-spawn` and moderate `minimatch` and TypeScript ESLint chains.
 
 ### Phase 2C / Phase 3: Razorpay Payment Integration
 - **Status**: **Planned (Not Implemented)**.

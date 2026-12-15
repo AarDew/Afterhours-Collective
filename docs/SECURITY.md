@@ -47,8 +47,8 @@ In `src/app/api/checkout/route.ts`:
 - **Known Gaps & Technical Debt**:
   1. **Not ACID at DB Level**: Compensating `DELETE` in Node.js is not a true PostgreSQL transaction. Migrate to a PostgreSQL RPC function (`BEGIN ... COMMIT`).
   2. **Silent Fallback on Unknown `sizeId` / `variantId`**: If a client sends an invalid `sizeId` or `variantId`, `route.ts` currently skips it and uses base price instead of rejecting with `400 Bad Request`. Should be tightened to reject invalid IDs.
-  3. **No Server-Side Rate Limiting**: `POST /api/checkout` can currently be spammed to create arbitrary `pending`/`unpaid` orders in `public.orders`. Add IP/email rate limiting (e.g., Upstash Redis or edge middleware) and a cleanup job for abandoned unpaid orders.
-  4. **No Inventory Locking**: `in_stock` is boolean; serialized limited drops (`150 Units`) can be oversold concurrently until numeric `stock_quantity` + atomic decrement are implemented.
+  3. **Checkout rate limiting remains open.** Apply a route-specific POST limit at the existing ingress or reverse proxy using its trusted client IP and enforce a global checkout burst ceiling before requests reach the app. Start with 10 attempts per minute per IP in staging, tune with traffic and shared-network metrics, and return `429` with `Retry-After`. Prevent direct origin bypass. For a deployment without shared ingress counters, use an atomic counter in the existing PostgreSQL instance with short-lived buckets and scheduled expiry, alongside a coarse proxy limit where available. Process-local counters reset and diverge across instances.
+  4. **No Inventory Reservation**: `in_stock` is boolean; serialized limited drops (`150 Units`) can be oversold concurrently until numeric `stock_quantity` + atomic decrement are implemented.
   5. **Guest Checkout Privacy**: Guest checkout does not expose a public `GET /api/orders/[id]` endpoint (good—prevents enumeration). If order lookup is added later for guests, require signed short-lived tokens or authenticated sessions (`auth.uid()`).
 
 ---
@@ -81,7 +81,7 @@ When implementing Razorpay, **all** of the following are mandatory:
 - [ ] `npm audit` clean (no critical/high unresolved vulnerabilities).
 - [ ] `SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` set only in server hosting secrets (never `NEXT_PUBLIC_`).
 - [ ] Live Supabase RLS verified: `anon` key cannot read/write `orders`, `order_items`, or unapproved `wall_of_fame` rows.
-- [ ] `POST /api/checkout` migrated to atomic SQL RPC and rejects unknown `sizeId`/`variantId`.
+- [x] `POST /api/checkout` migrated to atomic SQL RPC and rejects unknown `sizeId`/`variantId`.
 - [ ] Rate limiting enabled on `/api/checkout`, `/api/payments/*`, and future `/api/drop-alerts`.
 - [ ] Razorpay Checkout HMAC signature + raw-body webhook signature + idempotency verified in Razorpay Test Mode before switching to Live Mode.
 - [ ] Security headers (`CSP`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options`) configured in `next.config.ts` or middleware/proxy.

@@ -174,7 +174,10 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      create_order_atomic: {
+        Args: { p_order: Json; p_items: Json; p_catalog: Json };
+        Returns: string;
+      };
     };
     Enums: {
       [_ in never]: never;

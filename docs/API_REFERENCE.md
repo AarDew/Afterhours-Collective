@@ -44,10 +44,11 @@ This document separates **implemented** API routes from **planned** endpoints.
 
 | Field | Rule | Error Status |
 |---|---|---|
-| Body | Must be valid JSON object | `400` |
-| `items` | Non-empty array | `400` |
-| `items[].productId` | Non-empty string; must exist in `public.products` | `400` / `404` (if 0 matched IDs) |
+| Body | JSON object, up to 64 KiB | `400` / `413` |
+| `items` | 1–50 distinct product/size/variant lines | `400` |
+| `items[].productId` | Non-empty string; must exist in `public.products` | `400` |
 | `items[].quantity` | Integer in `[1, 10]` | `400` |
+| `items[].sizeId`, `items[].variantId` | Exact IDs from the product, required for non-empty option lists. Disabled options and incompatible combinations are rejected. | `400` |
 | Product `in_stock` | Must be `true` in database | `400` |
 | `customer.fullName` | Trimmed length >= 2 | `400` |
 | `customer.email` | Trimmed, lowercased, matches `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` | `400` |
@@ -55,20 +56,14 @@ This document separates **implemented** API routes from **planned** endpoints.
 | `shipping.addressLine` | Trimmed length >= 3 | `400` |
 | `shipping.apartment` | Optional string (trimmed or `null`) | — |
 | `shipping.city` | Trimmed length >= 2 | `400` |
-| `shipping.state` | Non-empty trimmed string | `400` |
-| `shipping.pincode` | Trimmed, matches `/^\d{6}$/` | `400` |
+| `shipping.state` | One of the Indian states or union territories shown at checkout | `400` |
+| `shipping.pincode` | Trimmed, matches `/^[1-9]\d{5}$/` | `400` |
 
 #### Database Interactions & Pricing Logic
 
-1. Queries `public.products` via `adminClient.from("products").select("*").in("id", uniqueProductIds)`.
-2. For each requested item:
-   - Base `unitPrice = Number(product.price)`.
-   - If `item.sizeId` matches an entry in `product.sizes`, replaces `unitPrice` with `Number(sizeOption.price)`.
-   - If `item.variantId` matches an entry in `product.variants`, adds `Number(variantOption.priceDelta || 0)` to `unitPrice`.
-   - **Known Edge Case**: If a non-matching `sizeId` or `variantId` is passed, the route currently ignores it and keeps base price rather than returning `400`.
-3. Computes `shippingCost = calculatedSubtotal >= 2500 ? 0 : 199` and `totalAmount = calculatedSubtotal + shippingCost`.
-4. Generates `orderId` (`AH-${Date.now().toString(36).toUpperCase()}-${random4}`).
-5. Inserts into `public.orders`, then inserts into `public.order_items`. If `order_items` insert fails, deletes the parent row from `public.orders` (rollback guard).
+1. Reads product prices, stock, and option data from Supabase. An option with `inStock: false` is unavailable. A variant with `compatibleSizeIds` requires a size listed there. Existing options without these fields remain available with any size.
+2. Computes unit price in paise from the selected size price or product base price plus the variant delta. Shipping is free from ₹2,500 and costs ₹199 below that threshold. The request supplies no authoritative monetary values.
+3. Calls `create_order_atomic` once. PostgreSQL checks the catalog snapshot under read locks and persists the pending, unpaid order with all line items. Catalog changes during checkout return `409` and write no order.
 
 #### Success Response (`200 OK`)
 
@@ -101,7 +96,8 @@ This document separates **implemented** API routes from **planned** endpoints.
 
 All errors return `{ "success": false, "error": "<sanitized message>" }`:
 - `400 Bad Request`: Validation failure or out-of-stock item.
-- `404 Not Found`: None of the requested `productId` values exist in `public.products`.
+- `409 Conflict` if the catalog changes during checkout.
+- `413 Content Too Large` if the request exceeds 64 KiB.
 - `500 Internal Server Error`: Supabase query/insert failure or unhandled exception (details logged server-side only).
 - `503 Service Unavailable`: `createAdminClient()` returns `null` (`SUPABASE_SERVICE_ROLE_KEY` or URL missing/placeholder).
 

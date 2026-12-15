@@ -63,9 +63,9 @@ Run these checks locally with `npm run dev` (`http://localhost:3000`) and valid 
 | Client submits manipulated price/total to `POST /api/checkout` | Server ignores client prices; calculates from `public.products` | Implemented (`route.ts`) |
 | Client requests out-of-stock `prod-shogun-statue` via API | `400 Bad Request` (`"currently out of stock"`) | Implemented (`route.ts`) |
 | Client sends `quantity: 0`, `quantity: 11`, or `quantity: 1.5` | `400 Bad Request` (`integers between 1 and 10`) | Implemented (`route.ts`) |
-| Client requests non-existent `productId` | `404` (if none found) or `400` (if mixed with valid ID) | Implemented (`route.ts`) |
+| Client requests non-existent `productId` | `400` | Implemented (`route.ts`) |
 | Anonymous `SELECT` on `orders` / `order_items` using `anon` key | 0 rows / denied by RLS | Defined in `SUPABASE_SETUP.md` (verify on live DB) |
-| Client sends invalid `sizeId` or `variantId` | Should return `400` | **Gap**: Currently falls back to base price |
+| Client sends invalid `sizeId` or `variantId` | Should return `400` | Implemented in the route |
 | Repeated `addToCart` exceeding quantity 10 | Should cap at 10 | **Gap**: `addToCart` does not clamp at 10 (`updateQuantity` does) |
 
 ---
@@ -88,3 +88,17 @@ Run these checks locally with `npm run dev` (`http://localhost:3000`) and valid 
 - [ ] `/shop` and `/products/[slug]` render live Supabase products (and show clean error state when DB is unreachable).
 - [ ] `POST /api/checkout` computes totals strictly from DB and persists `orders` + `order_items`.
 - [ ] No secrets in `git diff` or `.env.example`.
+
+## Phase 2B checkout smoke test
+
+On Next.js 16.4.5, `npx --no-install tsc --noEmit --incremental false`, `npm run lint`, and `npm run build` completed successfully. The build used placeholder Supabase credentials.
+
+Local handler checks with synthetic requests and a mocked Supabase client passed for invalid input, unavailable and incompatible options, out-of-stock products, duplicate lines, authoritative totals, the free-shipping boundary, and catalog conflicts. Database transaction, rollback, and deployed privilege checks require the test project below.
+
+Use an explicitly confirmed non-production Supabase project with the [schema and RPC migration](../SUPABASE_SETUP.md#apply-the-checkout-rpc-migration). Point a local app instance at that project using local environment variables and verify the URL matches the approved project ref before sending a request.
+
+1. Prepare synthetic catalog rows with no options, available size and finish options, a disabled option, and an out-of-stock product. Use an available variant with a size allowlist for the incompatibility case.
+2. Send synthetic contact and shipping details to `POST /api/checkout` with those products. Check the valid selections just below and at ₹2,500, including a request that supplies false client prices. Confirm the server totals, pending/unpaid status, stored line items, and returned creation timestamp.
+3. Submit unknown, missing, disabled and incompatible options, an out-of-stock product, duplicate lines, and malformed fields. Verify `400` responses and no writes.
+4. In the isolated test database, call the RPC as `service_role` with a current catalog snapshot, a unique synthetic parent ID, and duplicate line item IDs. Verify the statement errors and the parent ID is absent afterward. Check that `anon` and `authenticated` lack execute permission.
+5. Delete the successful synthetic orders by their exact returned IDs and remove any synthetic catalog fixtures you created. The order foreign key cascades line-item deletion.

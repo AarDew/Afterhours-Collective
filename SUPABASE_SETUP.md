@@ -26,9 +26,11 @@ cp .env.example .env.local
 ```
 
 Fill in the corresponding values:
-- `NEXT_PUBLIC_SUPABASE_URL`: Found under **Project URL**.
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Found under **Project API keys** &rarr; `anon` `public`.
-- `SUPABASE_SERVICE_ROLE_KEY`: Found under **Project API keys** &rarr; `service_role` (Click reveal).
+- `NEXT_PUBLIC_SUPABASE_URL` comes from the project's **Connect** dialog.
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` takes the publishable key from **Settings → API Keys**.
+- `SUPABASE_SERVICE_ROLE_KEY` takes the secret key from **Settings → API Keys**. Keep it server-side.
+
+The variable names also support the corresponding legacy keys in existing environments. See the [Supabase API key documentation](https://supabase.com/docs/guides/getting-started/api-keys).
 
 > [!CAUTION]
 > **Security Rule**: The `SUPABASE_SERVICE_ROLE_KEY` bypasses all Row-Level Security policies.
@@ -117,6 +119,12 @@ CREATE TABLE IF NOT EXISTS public.wall_of_fame (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
+-- Grant explicit Data API access for projects without automatic table grants.
+REVOKE ALL ON public.orders, public.order_items FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.products, public.wall_of_fame TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.products, public.wall_of_fame, public.orders, public.order_items TO service_role;
+
 -- Enable Row-Level Security (RLS) on all tables
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
@@ -151,11 +159,22 @@ CREATE POLICY "Service role manages order items"
 
 ## 5. Phase 2B: Persistent Order Creation & Atomicity
 
-The `/api/checkout` Route Handler enforces server-authoritative pricing and atomic order persistence:
-1. **Server Validation**: Quantities, Indian mobile format, 6-digit PIN code, and stock status are verified before writing to the database.
-2. **Authoritative Pricing**: Unit prices and variant deltas are fetched from the `products` table. Browser-submitted prices are ignored.
-3. **Atomic Consistency**: Orders and their corresponding `order_items` are persisted. If line-item insertion fails, the parent order is immediately rolled back via a cascade cleanup delete, ensuring no orphaned orders exist.
-4. **Least Privilege**: The endpoint runs on the server using `createAdminClient()`. Anonymous public users have zero direct read/write permissions to `orders` and `order_items` under Row-Level Security.
+The checkout handler validates cart selections and calculates authoritative totals from the catalog. A single service-role-only RPC locks and checks the catalog snapshot, then writes the order and all line items in one PostgreSQL transaction.
+
+### Apply the checkout RPC migration
+
+1. Confirm the target project ref in the Supabase dashboard. Use an explicitly approved, isolated test project first. Apply to production only after owner approval.
+2. On a fresh project, run the base schema SQL in section 3 first. On an existing project with the base tables, skip that step.
+3. In the target project, open **SQL Editor → New query**, paste the entire [checkout migration](supabase/migrations/001_create_order_atomic.sql), and select **Run**. The migration is repeatable and reloads the PostgREST schema cache after commit.
+4. Verify RPC execution permissions with the following query. The expected values are `false`, `false`, and `true`.
+
+```sql
+SELECT has_function_privilege('anon', 'public.create_order_atomic(jsonb,jsonb,jsonb)', 'EXECUTE') AS anon,
+       has_function_privilege('authenticated', 'public.create_order_atomic(jsonb,jsonb,jsonb)', 'EXECUTE') AS authenticated,
+       has_function_privilege('service_role', 'public.create_order_atomic(jsonb,jsonb,jsonb)', 'EXECUTE') AS service_role;
+```
+
+5. Run the authenticated service-role checkout smoke test in [Testing](docs/TESTING.md) against that project. Apply the migration before deploying the updated handler to each approved environment.
 
 ---
 
@@ -166,7 +185,7 @@ The `/api/checkout` Route Handler enforces server-authoritative pricing and atom
    node scripts/seed.mjs
    ```
    Transpiles `src/data/mock-data.ts` in memory and upserts the 12 products into `public.products` and 3 approved entries into `public.wall_of_fame` using `SUPABASE_SERVICE_ROLE_KEY`.
-2. **Verify Order Persistence & Cascade Cleanup**:
+2. **Verify Order Persistence & Cascade Cleanup on an explicitly approved test project**:
    ```bash
    node scripts/test-order.mjs
    ```
@@ -174,3 +193,18 @@ The `/api/checkout` Route Handler enforces server-authoritative pricing and atom
 3. **Detailed Documentation**:
    - Schema, indexes, constraints, ER diagram, and migration order: [`docs/DATABASE.md`](docs/DATABASE.md)
    - Security boundaries, RLS guarantees, and Phase 2C/3 Razorpay requirements: [`docs/SECURITY.md`](docs/SECURITY.md)
+
+## 7. Configure a separate checkout test project
+
+1. In the [Supabase dashboard](https://supabase.com/dashboard), choose **New project**. Name it `afterhours-collective-test`, generate a unique database password, and select a region. Wait for provisioning and confirm the Data API is enabled for this test project. Record its project ref from the project URL.
+2. Open **SQL Editor → New query** in that project. Paste and run the entire base schema SQL block from section 3 once. Run the SQL from [`001_create_order_atomic.sql`](supabase/migrations/001_create_order_atomic.sql) in a second query. Run the privilege check in section 5 and confirm the expected values.
+3. Use a dedicated local copy of the current source with the stabilization changes and without production environment files. In that copy, run `Copy-Item .env.example .env.local` in PowerShell. Open `.env.local` in a local editor and fill in these values using the test project's **Connect** dialog and **Settings → API Keys**.
+
+   ```dotenv
+   NEXT_PUBLIC_SUPABASE_URL=https://<test-project-ref>.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=<test-publishable-key>
+   SUPABASE_SERVICE_ROLE_KEY=<test-secret-key>
+   ```
+
+4. Confirm the URL includes the test ref, any preexisting Supabase environment variables in the launch shell are cleared, and `git check-ignore .env.local` lists the file. Restart the dev server after changing credentials. Keep the file out of chat and commits.
+5. Run `npm ci` and `npm run dev` from the test copy. Follow the [checkout smoke test](docs/TESTING.md#phase-2b-checkout-smoke-test) using synthetic catalog and contact data. Verify rollback and RPC permissions before clearing the synthetic records. Use only the test ref for these steps.

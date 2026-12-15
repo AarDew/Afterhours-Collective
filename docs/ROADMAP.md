@@ -27,8 +27,7 @@ This roadmap is prioritized and dependency-aware. **Do not implement items out o
 - **Objective**: Close pre-launch reliability, data integrity, and abuse gaps discovered in Phase 2B.
 - **Dependencies**: Phase 2B (can run alongside or right after Phase 2C).
 - **Deliverables**:
-  1. PostgreSQL RPC (`create_order_atomic`) replacing the compensating `DELETE` in `POST /api/checkout`.
-  2. Strict validation in `POST /api/checkout` rejecting unrecognized `sizeId` or `variantId` with `400` instead of falling back to base price.
+  1. Atomic order RPC and strict option validation are implemented. Apply and verify the RPC in an approved test project.
   3. Rate limiting on `POST /api/checkout` and payment verification endpoints.
   4. Clamp `StoreContext.addToCart` total quantity per item at `10` (matching `updateQuantity` and server validation) and fix `StoreContext` SSR hydration mismatch.
   5. Run `npm audit` and upgrade `next` / dependencies if any CVE advisories affect `16.4.2`.

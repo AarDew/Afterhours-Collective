@@ -127,19 +127,17 @@ sequenceDiagram
     DB-->>API: Authoritative product rows (price, sizes, variants, in_stock)
     API->>API: Verify all products exist & in_stock = true
     API->>API: Compute authoritative unitPrice, subtotal, shipping (>=2500 free else 199), total
-    API->>DB: INSERT INTO orders (status='pending', payment_status='unpaid')
-    alt orders insert fails
-        DB-->>API: Error
+    API->>DB: RPC create_order_atomic (order, items, catalog snapshot)
+    DB->>DB: Lock and recheck catalog; insert order and items in one transaction
+    alt catalog changed
+        DB-->>API: Catalog conflict
+        API-->>UI: 409 JSON error
+    else another database error
+        DB-->>API: Transaction rolled back
         API-->>UI: 500 JSON error
-    else orders insert succeeds
-        API->>DB: INSERT INTO order_items
-        alt order_items insert fails
-            API->>DB: DELETE FROM orders WHERE id = orderId (Rollback guard)
-            API-->>UI: 500 JSON error
-        else order_items insert succeeds
-            API-->>UI: 200 { success: true, order: { orderId, totals, status, ... } }
-            UI->>UI: Clear localStorage cart & render OrderConfirmationView
-        end
+    else success
+        DB-->>API: Persisted order timestamp
+        API-->>UI: 200 with order and totals
     end
 ```
 
@@ -183,7 +181,7 @@ sequenceDiagram
 
 ### Error Handling
 - **Catalog / Product Pages**: Explicit error UI with retry link (`Catalog Unavailable` / `Collectible Unavailable`) when Supabase returns an error or missing config.
-- **Checkout API**: Validates payloads early (`400`), missing config (`503`), missing catalog (`404`), DB errors (`500`), logs server errors via `console.error`, and returns sanitized error messages to the client without stack traces.
+- **Checkout API**. Returns `400` for invalid payloads or unavailable catalog selections, `409` for catalog changes during checkout, `413` for oversized requests, `503` for missing configuration, and `500` for unexpected database errors. Responses omit internal diagnostics.
 - **Client Checkout**: Recoverable error banner (`Order Placement Failed`) with dismiss button; keeps form inputs and cart intact on failure.
 
 ### Deployment Architecture
@@ -191,6 +189,6 @@ sequenceDiagram
 - **Next.js 16 Config**: `next.config.ts` sets `cacheComponents: true` and `partialPrefetching: true`. Dynamic pages use `export const instant = false;`. Note that `npm run build` explicitly passes `--webpack`.
 
 ### Scalability Considerations & Current Limits
-- **Application-level Rollback vs. SQL RPC**: Currently `POST /api/checkout` uses a compensating `DELETE` if `order_items` insertion fails. Under high concurrency or stock decrementing, this should migrate to a PostgreSQL RPC function (`BEGIN ... COMMIT`) with row-level locking (`SELECT ... FOR UPDATE`).
+- **Order persistence and inventory**. The RPC commits orders and items together and holds catalog read locks until commit. Boolean stock checks do not reserve or decrement inventory.
 - **Inventory Counts**: Currently `products.in_stock` is a boolean, not an integer stock quantity (`stock_count`). Limited editions (`Batch 01 • 150 Units`) cannot automatically decrement inventory yet.
 - **Home & Search Scaling**: `ShopContent` currently fetches all products and filters in client memory (`useMemo`). Acceptable for 12–100 items; pagination and server-side query filtering will be needed as the catalog grows.

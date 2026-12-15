@@ -1,379 +1,221 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
+import { FREE_SHIPPING_THRESHOLD, INDIAN_STATES, PINCODE_RE, STANDARD_SHIPPING_FEE } from "@/lib/checkout";
 import { createAdminClient } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/types";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^[6-9]\d{9}$/;
-const PINCODE_RE = /^\d{6}$/;
-const FREE_SHIPPING_THRESHOLD = 2500;
-const STANDARD_SHIPPING_FEE = 199;
+const MAX_CART_LINES = 50;
+const MAX_BODY_BYTES = 64 * 1024;
 
-interface RequestItem {
-  productId: string;
-  quantity: number;
-  sizeId?: string;
-  variantId?: string;
+function failure(error: string, status = 400) {
+  return NextResponse.json({ success: false, error }, { status });
 }
 
-interface RequestCustomer {
-  fullName: string;
-  email: string;
-  phone: string;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-interface RequestShipping {
-  addressLine: string;
-  apartment?: string;
-  city: string;
-  state: string;
-  pincode: string;
+function text(value: unknown, maxLength: number) {
+  if (typeof value !== "string" || value.length > maxLength || value.includes("\0")) return "";
+  return value.trim();
 }
 
-interface CheckoutPayload {
-  items: RequestItem[];
-  customer: RequestCustomer;
-  shipping: RequestShipping;
+function isOptionId(value: unknown): value is string | undefined {
+  return value === undefined || isIdentifier(value);
 }
 
-function generateOrderReference(): string {
-  const timestamp = Date.now().toString(36).toUpperCase();
-  const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `AH-${timestamp}-${randomPart}`;
+function isIdentifier(value: unknown): value is string {
+  return typeof value === "string" && value !== "" && text(value, 128) === value;
+}
+
+function resolveOption(options: Json, id: string | undefined) {
+  if (options !== null && !Array.isArray(options)) throw new Error("Invalid catalog options");
+  if (!options?.length) return id === undefined ? null : undefined;
+  if (id === undefined) return undefined;
+  const matches = options.filter((option) => isRecord(option) && option.id === id);
+  const option = matches[0];
+  if (matches.length !== 1 || !isRecord(option)) return undefined;
+  return option.inStock === undefined || option.inStock === true ? option : undefined;
+}
+
+function toPaise(value: unknown) {
+  if (typeof value !== "number" || !/^-?\d+(\.\d{1,2})?$/.test(String(value))) {
+    throw new Error("Invalid catalog price");
+  }
+  const paise = Math.round(value * 100);
+  if (!Number.isSafeInteger(paise)) throw new Error("Invalid catalog price");
+  return paise;
 }
 
 export async function POST(request: Request) {
+  let payload: unknown;
   try {
-    let payload: CheckoutPayload;
-    try {
-      payload = await request.json();
-    } catch {
-      return NextResponse.json(
-        { success: false, error: "Invalid JSON request payload." },
-        { status: 400 }
-      );
-    }
-
-    const { items, customer, shipping } = payload;
-
-    // ── 1. Validate Structure ───────────────────────────────────────────────
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { success: false, error: "Your bag is empty. Please add items before checking out." },
-        { status: 400 }
-      );
-    }
-
-    if (!customer || typeof customer !== "object") {
-      return NextResponse.json(
-        { success: false, error: "Missing customer contact details." },
-        { status: 400 }
-      );
-    }
-
-    if (!shipping || typeof shipping !== "object") {
-      return NextResponse.json(
-        { success: false, error: "Missing delivery address details." },
-        { status: 400 }
-      );
-    }
-
-    // ── 2. Validate Customer Details ────────────────────────────────────────
-    const fullName = customer.fullName?.trim();
-    if (!fullName || fullName.length < 2) {
-      return NextResponse.json(
-        { success: false, error: "Please enter your full name (minimum 2 characters)." },
-        { status: 400 }
-      );
-    }
-
-    const email = customer.email?.trim().toLowerCase();
-    if (!email || !EMAIL_RE.test(email)) {
-      return NextResponse.json(
-        { success: false, error: "Please provide a valid email address." },
-        { status: 400 }
-      );
-    }
-
-    const phone = customer.phone?.replace(/\s+/g, "");
-    if (!phone || !PHONE_RE.test(phone)) {
-      return NextResponse.json(
-        { success: false, error: "Please enter a valid 10-digit Indian mobile number." },
-        { status: 400 }
-      );
-    }
-
-    // ── 3. Validate Shipping Address ────────────────────────────────────────
-    const addressLine = shipping.addressLine?.trim();
-    if (!addressLine || addressLine.length < 3) {
-      return NextResponse.json(
-        { success: false, error: "Please provide a valid street address." },
-        { status: 400 }
-      );
-    }
-
-    const city = shipping.city?.trim();
-    if (!city || city.length < 2) {
-      return NextResponse.json(
-        { success: false, error: "Please enter a valid city name." },
-        { status: 400 }
-      );
-    }
-
-    const state = shipping.state?.trim();
-    if (!state) {
-      return NextResponse.json(
-        { success: false, error: "Please select your state or union territory." },
-        { status: 400 }
-      );
-    }
-
-    const pincode = shipping.pincode?.trim();
-    if (!pincode || !PINCODE_RE.test(pincode)) {
-      return NextResponse.json(
-        { success: false, error: "Please provide a valid 6-digit Indian PIN code." },
-        { status: 400 }
-      );
-    }
-
-    // ── 4. Validate Items Array ─────────────────────────────────────────────
-    for (const item of items) {
-      if (!item.productId || typeof item.productId !== "string") {
-        return NextResponse.json(
-          { success: false, error: "Invalid product identifier in cart." },
-          { status: 400 }
-        );
-      }
-      if (
-        typeof item.quantity !== "number" ||
-        !Number.isInteger(item.quantity) ||
-        item.quantity < 1 ||
-        item.quantity > 10
-      ) {
-        return NextResponse.json(
-          { success: false, error: "Item quantities must be integers between 1 and 10." },
-          { status: 400 }
-        );
+    const reader = request.body?.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let bytes = 0;
+    let body = "";
+    if (reader) {
+      try {
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+          bytes += chunk.value.byteLength;
+          if (bytes > MAX_BODY_BYTES) {
+            await reader.cancel();
+            return failure("Checkout request is too large.", 413);
+          }
+          body += decoder.decode(chunk.value, { stream: true });
+        }
+      } finally {
+        reader.releaseLock();
       }
     }
+    payload = JSON.parse(body + decoder.decode());
+  } catch {
+    return failure("Invalid JSON request payload.");
+  }
 
-    // ── 5. Initialize Supabase Admin Client ─────────────────────────────────
+  if (!isRecord(payload)) return failure("Invalid checkout details.");
+  const { items, customer, shipping } = payload;
+  if (!Array.isArray(items) || !items.length) return failure("Your bag is empty.");
+  if (items.length > MAX_CART_LINES) return failure("Your bag cannot contain more than 50 distinct lines.");
+  if (!isRecord(customer)) return failure("Missing customer contact details.");
+  if (!isRecord(shipping)) return failure("Missing delivery address details.");
+
+  const fullName = text(customer.fullName, 120);
+  const email = text(customer.email, 254).toLowerCase();
+  const phone = text(customer.phone, 32).replace(/\s+/g, "");
+  const addressLine = text(shipping.addressLine, 250);
+  const apartment = text(shipping.apartment, 120);
+  const city = text(shipping.city, 120);
+  const state = text(shipping.state, 80);
+  const pincode = text(shipping.pincode, 16);
+
+  if (fullName.length < 2) return failure("Please enter your full name (minimum 2 characters).");
+  if (!EMAIL_RE.test(email)) return failure("Please provide a valid email address.");
+  if (!PHONE_RE.test(phone)) return failure("Please enter a valid 10-digit Indian mobile number.");
+  if (addressLine.length < 3) return failure("Please provide a valid street address.");
+  if (shipping.apartment !== undefined && (
+    typeof shipping.apartment !== "string" || shipping.apartment.length > 120 || shipping.apartment.includes("\0")
+  )) return failure("Please provide valid apartment details.");
+  if (city.length < 2) return failure("Please enter a valid city name.");
+  if (!INDIAN_STATES.includes(state)) return failure("Please select your state or union territory.");
+  if (!PINCODE_RE.test(pincode)) return failure("Please provide a valid 6-digit Indian PIN code.");
+
+  const cart = [];
+  const selections = new Set<string>();
+  let itemCount = 0;
+  for (const item of items as unknown[]) {
+    if (!isRecord(item) || !isIdentifier(item.productId)) {
+      return failure("Invalid product identifier in cart.");
+    }
+    const { productId, quantity, sizeId, variantId } = item;
+    if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+      return failure("Item quantities must be integers between 1 and 10.");
+    }
+    if (!isOptionId(sizeId) || !isOptionId(variantId)) return failure("Invalid product option identifier.");
+    const selection = JSON.stringify([productId, sizeId, variantId]);
+    if (selections.has(selection)) return failure("Please combine duplicate cart selections before checkout.");
+    selections.add(selection);
+    cart.push({ productId, quantity, sizeId, variantId });
+    itemCount += quantity;
+  }
+
+  try {
     const adminClient = createAdminClient();
-    if (!adminClient) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Store checkout service is temporarily unconfigured or unreachable.",
-        },
-        { status: 503 }
-      );
-    }
+    if (!adminClient) return failure("Store checkout service is temporarily unavailable.", 503);
 
-    // ── 6. Query Authoritative Product Data from Database ───────────────────
-    const uniqueProductIds = Array.from(new Set(items.map((i) => i.productId)));
-    const { data: dbProducts, error: dbError } = await adminClient
+    const { data: products, error: catalogError } = await adminClient
       .from("products")
-      .select("*")
-      .in("id", uniqueProductIds);
+      .select("id,title,price,in_stock,sizes,variants")
+      .in("id", [...new Set(cart.map(({ productId }) => productId))]);
+    if (catalogError) return failure("Unable to verify product details from the catalog.", 500);
 
-    if (dbError) {
-      return NextResponse.json(
-        { success: false, error: "Unable to verify product details from the catalog." },
-        { status: 500 }
-      );
-    }
+    const productsById = new Map(products.map((product) => [product.id, product]));
+    const orderId = `AH-${Date.now().toString(36)}-${randomBytes(6).toString("hex")}`.toUpperCase();
+    const orderItems: Database["public"]["Tables"]["order_items"]["Insert"][] = [];
+    let subtotalPaise = 0;
 
-    if (!dbProducts || dbProducts.length === 0) {
-      return NextResponse.json(
-        { success: false, error: "Selected items could not be found in the store catalog." },
-        { status: 404 }
-      );
-    }
+    for (const item of cart) {
+      const product = productsById.get(item.productId);
+      if (!product) return failure("A product in your bag is no longer available.");
+      if (!product.in_stock) return failure(`"${product.title}" is currently out of stock.`);
 
-    // ── 7. Calculate Authoritative Prices and Validate Stock ─────────────────
-    interface PreparedItem {
-      productId: string;
-      title: string;
-      quantity: number;
-      unitPrice: number;
-      selectedSize: { id: string; label: string; dimensions?: string; price: number } | null;
-      selectedVariant: { id: string; name: string; priceDelta?: number } | null;
-    }
+      const size = resolveOption(product.sizes, item.sizeId);
+      const variant = resolveOption(product.variants, item.variantId);
+      if (size === undefined || variant === undefined) {
+        return failure(`Please select an available size and finish for "${product.title}".`);
+      }
+      if (variant?.compatibleSizeIds !== undefined && (
+        !Array.isArray(variant.compatibleSizeIds) || item.sizeId === undefined ||
+        !variant.compatibleSizeIds.includes(item.sizeId)
+      )) return failure(`The selected finish is unavailable in that size for "${product.title}".`);
 
-    const preparedItems: PreparedItem[] = [];
-    let calculatedSubtotal = 0;
-
-    for (const item of items) {
-      const product = dbProducts.find((p) => p.id === item.productId);
-
-      if (!product) {
-        return NextResponse.json(
-          { success: false, error: `Product ID "${item.productId}" is not available.` },
-          { status: 400 }
-        );
+      const basePaise = toPaise(size ? size.price : product.price);
+      const unitPaise = basePaise + toPaise(variant?.priceDelta === undefined ? 0 : variant.priceDelta);
+      subtotalPaise += unitPaise * item.quantity;
+      if (basePaise < 0 || unitPaise < 0 || !Number.isSafeInteger(subtotalPaise)) {
+        throw new Error("Invalid catalog price");
+      }
+      const sizeLabel = size?.label;
+      const dimensions = size?.dimensions;
+      const variantName = variant?.name;
+      if ((size && (typeof sizeLabel !== "string" || (dimensions !== undefined && typeof dimensions !== "string"))) ||
+          (variant && typeof variantName !== "string")) {
+        throw new Error("Invalid catalog option metadata");
       }
 
-      if (!product.in_stock) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `"${product.title}" is currently out of stock. Please remove it from your bag to proceed.`,
-          },
-          { status: 400 }
-        );
-      }
-
-      // Base price from authoritative product record
-      let unitPrice = Number(product.price);
-      let selectedSizeData: PreparedItem["selectedSize"] = null;
-      let selectedVariantData: PreparedItem["selectedVariant"] = null;
-
-      // Handle Size specification
-      if (item.sizeId && Array.isArray(product.sizes)) {
-        interface SizeRow {
-          id: string;
-          label: string;
-          dimensions?: string;
-          price: number;
-        }
-        const sizeOption = (product.sizes as unknown as SizeRow[]).find((s) => s.id === item.sizeId);
-        if (sizeOption) {
-          unitPrice = Number(sizeOption.price);
-          selectedSizeData = {
-            id: sizeOption.id,
-            label: sizeOption.label,
-            dimensions: sizeOption.dimensions,
-            price: Number(sizeOption.price),
-          };
-        }
-      }
-
-      // Handle Variant / Finish specification
-      if (item.variantId && Array.isArray(product.variants)) {
-        interface VariantRow {
-          id: string;
-          name: string;
-          priceDelta?: number;
-        }
-        const variantOption = (product.variants as unknown as VariantRow[]).find(
-          (v) => v.id === item.variantId
-        );
-        if (variantOption) {
-          const delta = Number(variantOption.priceDelta || 0);
-          unitPrice += delta;
-          selectedVariantData = {
-            id: variantOption.id,
-            name: variantOption.name,
-            priceDelta: delta,
-          };
-        }
-      }
-
-      calculatedSubtotal += unitPrice * item.quantity;
-
-      preparedItems.push({
-        productId: product.id,
+      orderItems.push({
+        id: `${orderId}-item-${orderItems.length + 1}`,
+        order_id: orderId,
+        product_id: product.id,
         title: product.title,
         quantity: item.quantity,
-        unitPrice,
-        selectedSize: selectedSizeData,
-        selectedVariant: selectedVariantData,
+        unit_price: unitPaise / 100,
+        selected_size: typeof sizeLabel === "string"
+          ? { id: item.sizeId, label: sizeLabel, dimensions: typeof dimensions === "string" ? dimensions : undefined, price: basePaise / 100 }
+          : null,
+        selected_variant: typeof variantName === "string"
+          ? { id: item.variantId, name: variantName, priceDelta: (unitPaise - basePaise) / 100 }
+          : null,
       });
     }
 
-    // ── 8. Calculate Authoritative Shipping and Total ────────────────────────
-    const shippingCost =
-      calculatedSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
-    const totalAmount = calculatedSubtotal + shippingCost;
-    const orderId = generateOrderReference();
+    const shippingPaise = subtotalPaise >= FREE_SHIPPING_THRESHOLD * 100 ? 0 : STANDARD_SHIPPING_FEE * 100;
+    const subtotal = subtotalPaise / 100;
+    const shippingCost = shippingPaise / 100;
+    const totalAmount = (subtotalPaise + shippingPaise) / 100;
+    const shippingAddress = { addressLine, apartment: apartment || null, city, state, pincode };
 
-    // ── 9. Atomic Persistence ───────────────────────────────────────────────
-    // Step A: Insert order record
-    const { error: insertOrderError } = await adminClient.from("orders").insert({
-      id: orderId,
-      customer_name: fullName,
-      customer_email: email,
-      customer_phone: phone,
-      shipping_address: {
-        addressLine,
-        apartment: shipping.apartment?.trim() || null,
-        city,
-        state,
-        pincode,
+    const { data: createdAt, error } = await adminClient.rpc("create_order_atomic", {
+      p_order: {
+        id: orderId,
+        customer_name: fullName,
+        customer_email: email,
+        customer_phone: phone,
+        shipping_address: shippingAddress,
+        subtotal,
+        shipping_cost: shippingCost,
+        total_amount: totalAmount,
       },
-      subtotal: calculatedSubtotal,
-      shipping_cost: shippingCost,
-      total_amount: totalAmount,
-      status: "pending",
-      payment_status: "unpaid",
-      payment_id: null,
+      p_items: orderItems,
+      p_catalog: products,
     });
-
-    if (insertOrderError) {
-      return NextResponse.json(
-        { success: false, error: "Could not create order in the database. Please try again." },
-        { status: 500 }
-      );
+    if (error?.code === "P0002") return failure("The catalog changed. Please refresh your bag and try again.", 409);
+    if (error) {
+      console.error("[Checkout] Order persistence failed", error.code);
+      return failure("Could not create order in the database. Please try again.", 500);
     }
 
-    // Step B: Insert order items
-    const orderItemsToInsert = preparedItems.map((item, index) => ({
-      id: `${orderId}-item-${index + 1}`,
-      order_id: orderId,
-      product_id: item.productId,
-      title: item.title,
-      quantity: item.quantity,
-      unit_price: item.unitPrice,
-      selected_size: item.selectedSize,
-      selected_variant: item.selectedVariant,
-    }));
-
-    const { error: insertItemsError } = await adminClient
-      .from("order_items")
-      .insert(orderItemsToInsert);
-
-    // Rollback guard: if order_items insert fails, delete the parent order immediately
-    // so no orphaned orders with zero items exist.
-    if (insertItemsError) {
-      await adminClient.from("orders").delete().eq("id", orderId);
-      return NextResponse.json(
-        { success: false, error: "Failed to persist order items. Order was cancelled." },
-        { status: 500 }
-      );
-    }
-
-    // ── 10. Return Sanitized Safe Response ──────────────────────────────────
     return NextResponse.json({
       success: true,
       order: {
-        orderId,
-        customerName: fullName,
-        customerEmail: email,
-        subtotal: calculatedSubtotal,
-        shippingCost,
-        totalAmount,
-        itemCount: items.reduce((acc, i) => acc + i.quantity, 0),
-        status: "pending",
-        paymentStatus: "unpaid",
-        shippingAddress: {
-          addressLine,
-          apartment: shipping.apartment?.trim() || null,
-          city,
-          state,
-          pincode,
-        },
-        createdAt: new Date().toISOString(),
+        orderId, customerName: fullName, customerEmail: email, subtotal, shippingCost, totalAmount,
+        itemCount, status: "pending", paymentStatus: "unpaid", shippingAddress, createdAt,
       },
     });
-  } catch (error) {
-    const errMessage =
-      error instanceof Error ? error.message : "Internal unexpected error";
-    // Log server-side only; never leak internal trace to client
-    console.error("[Checkout Route Error]:", errMessage);
-    return NextResponse.json(
-      {
-        success: false,
-        error: "An unexpected error occurred while placing your order. Please try again.",
-      },
-      { status: 500 }
-    );
+  } catch {
+    console.error("[Checkout] Unexpected failure preparing order");
+    return failure("An unexpected error occurred while placing your order. Please try again.", 500);
   }
 }

@@ -213,8 +213,7 @@ RLS is enabled on all 4 tables (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`):
 
 - **Database Functions / RPCs**: **None currently implemented** (`Functions: { [_ in never]: never }` in `src/lib/supabase/types.ts`).
 - **Current Order Atomicity (`src/app/api/checkout/route.ts`)**:
-  - Uses application-level compensating rollback: inserts into `orders` first; then inserts all `order_items`; if `order_items` insert fails, executes `DELETE FROM orders WHERE id = orderId`.
-  - **Gap**: Not a single ACID PostgreSQL transaction. Under partial network failures between `orders` insert and `delete` cleanup, an orphaned order could theoretically survive. Moving this into a PostgreSQL `CREATE FUNCTION create_order_atomic(...)` RPC is recommended for production hardening.
+  - `public.create_order_atomic` locks and rechecks the checkout catalog snapshot, then inserts the order and all line items in one transaction. See [migration instructions](../SUPABASE_SETUP.md#apply-the-checkout-rpc-migration).
 
 ---
 

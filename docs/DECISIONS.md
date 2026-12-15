@@ -36,7 +36,7 @@ Decisions documented below are grounded in repository code, commit history, `DES
 
 ## ADR-006: Authoritative Server-Side Pricing & Order Persistence (Phase 2B)
 - **Context**: Browser-submitted cart totals and prices can be trivially tampered with via DevTools or curl.
-- **Chosen Approach**: `POST /api/checkout` accepts only `productId`, `quantity`, `sizeId`, and `variantId`, queries `public.products` via `createAdminClient()`, recomputes prices, variant deltas, and shipping (`>= ₹2,500` free, else `₹199`), and persists `orders` (`pending`/`unpaid`) + `order_items` with a compensating delete rollback guard.
+- **Chosen Approach**. Checkout uses product and option IDs and quantity from each cart line. The server looks up catalog prices and stock, computes shipping (free from ₹2,500, otherwise ₹199), and persists pending, unpaid orders and line items through a service-role-only atomic RPC.
 - **Rationale**: Documented in `SUPABASE_SETUP.md` Section 5 — guarantees financial integrity before integrating a payment gateway.
 - **Trade-offs**: Application-level rollback is weaker than an ACID PostgreSQL RPC, and unknown `sizeId`/`variantId` values currently fall back to base price instead of returning `400`.
 
