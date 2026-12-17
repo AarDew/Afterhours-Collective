@@ -2,7 +2,7 @@
 
 - **Current Git Branch**: `main` (tracking `origin/main` at `https://github.com/AarDew/Afterhours-Collective.git`)
 - **Phase 2B Implementation Commit**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
-- **Current Milestone**. Phase 2B stabilization is implemented. The hosted checkout smoke test and RPC rollback verification await a separate Supabase test project.
+- **Current Milestone**. Phase 2B passed browser checkout, live HTTP validation, and PostgreSQL transaction and permission checks on the separate Free-plan `afterhours-collective-test` project. Phase 2C is ready to begin when approved.
 - **Next Milestone**: **Phase 2C / Phase 3** (Razorpay Payment Gateway Integration, Signature Verification & Webhooks)
 
 ---
@@ -60,16 +60,15 @@
   - `CheckoutContent.tsx` calls `POST /api/checkout`, clears cart on success, and renders `OrderConfirmationView` with Phase 2 payment-pending notice.
   - `scripts/test-order.mjs` added for direct DB persistence & cascade cleanup verification.
 - **Pending Functionality**:
-  - Apply the RPC migration and verify it against an explicitly approved test project.
   - Rate limiting on `POST /api/checkout`.
   - Checkout UI copy cleanup (`Continue to Review` button / `Shipping -> Review -> Payment` breadcrumb currently skips straight to order creation).
-- **Verification Status**: **Implemented (TypeScript verified via `npx tsc --noEmit`; `scripts/test-order.mjs` and live `POST /api/checkout` HTTP tests were not executed in this offline handover session)**.
+- **Verification Status**. Typecheck, lint, build, browser checkout, live HTTP rejection cases, and hosted rollback passed. See [Phase 2B checkout verification](TESTING.md#phase-2b-checkout-smoke-test).
 - **Relevant Files**: `src/app/api/checkout/route.ts`, `src/lib/supabase/products.ts`, `src/app/shop/page.tsx`, `src/app/products/[slug]/page.tsx`, `src/app/checkout/CheckoutContent.tsx`, `scripts/test-order.mjs`.
 
 ### Next.js Security & Build Configuration Status
-- **Pinned Version**. `next@16.4.5` and `eslint-config-next@16.4.5`. The [Next.js 16.4.5 release](https://github.com/vercel/next.js/releases/tag/v16.4.5) patches the seven Next.js advisories flagged on the former 16.4.2 pin.
+- **Pinned Version**. `next@16.4.6` and `eslint-config-next@16.4.6`. The 16.4.6 release adds backported bug fixes to the security fixes shipped in 16.4.5. [Next.js 16.4.6 release](https://github.com/vercel/next.js/releases/tag/v16.4.6) · [Next.js 16.4.5 security release](https://github.com/vercel/next.js/releases/tag/v16.4.5)
 - **Commit `7cd6e08` Change**: Updated `package.json` `"build"` script from `"next build"` to `"next build --webpack"`.
-- **Dependency audit**. `npm audit --omit=dev` reported zero vulnerabilities. The full audit still reported eight development dependency findings, including critical `cross-spawn` and moderate `minimatch` and TypeScript ESLint chains.
+- **Dependency audit**. The full `npm audit` reported zero vulnerabilities after updating `cross-spawn`, `minimatch`, the TypeScript ESLint dependency chain, and `semver`. [Semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
 
 ### Phase 2C / Phase 3: Razorpay Payment Integration
 - **Status**: **Planned (Not Implemented)**.

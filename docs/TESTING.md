@@ -91,9 +91,15 @@ Run these checks locally with `npm run dev` (`http://localhost:3000`) and valid 
 
 ## Phase 2B checkout smoke test
 
-On Next.js 16.4.5, `npx --no-install tsc --noEmit --incremental false`, `npm run lint`, and `npm run build` completed successfully. The build used placeholder Supabase credentials.
+On Next.js 16.4.6, `npx --no-install tsc --noEmit --incremental false`, `npm run lint`, and `npm run build` completed successfully. The production build ran without a live Supabase connection.
 
-Local handler checks with synthetic requests and a mocked Supabase client passed for invalid input, unavailable and incompatible options, out-of-stock products, duplicate lines, authoritative totals, the free-shipping boundary, and catalog conflicts. Database transaction, rollback, and deployed privilege checks require the test project below.
+Local handler checks with synthetic requests and a mocked Supabase client passed for invalid input, unavailable and incompatible options, out-of-stock products, duplicate lines, authoritative totals, the free-shipping boundary, and catalog conflicts.
+
+The base schema and checkout migration ran successfully on the Free-plan `afterhours-collective-test` project (`rzcrlihevubhswalhpwh`). In the hosted SQL Editor, a session switched to `service_role` saved a pending, unpaid order and its item. A duplicate item failed on `order_items_pkey` and left zero rows for that attempted order. A stale catalog snapshot raised `P0002` and left no order. The deployed RPC granted execution to `service_role` and denied it to `anon` and `authenticated`. The enclosing test transaction was rolled back, and a subsequent query confirmed zero fixture products, orders, or items.
+
+The storefront browser test used the same hosted test project. The catalog displayed the synthetic poster, the product page supplied the A4 and Standard selections, and the bag and checkout carried one item through to the pending-payment confirmation. The database stored one `pending` / `unpaid` order, a null payment ID, and one matching item with its size and variant. The subtotal was ₹2,499, shipping was ₹199, and the total was ₹2,698.
+
+Five live checkout requests returned HTTP `400` for an unknown size, unknown variant, zero quantity, duplicate cart lines, and an invalid PIN. The order count stayed at one. Cleanup removed the synthetic product and order, and the order-item cascade left zero linked rows.
 
 Use an explicitly confirmed non-production Supabase project with the [schema and RPC migration](../SUPABASE_SETUP.md#apply-the-checkout-rpc-migration). Point a local app instance at that project using local environment variables and verify the URL matches the approved project ref before sending a request.
 
