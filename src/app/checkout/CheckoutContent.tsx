@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { Button } from "@/components/ui/Button";
+import { RazorpayPayment } from "./RazorpayPayment";
 import { FREE_SHIPPING_THRESHOLD, INDIAN_STATES, PINCODE_RE, STANDARD_SHIPPING_FEE } from "@/lib/checkout";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -285,6 +286,29 @@ const EmptyCartState: React.FC = () => (
 
 // ─── Submission Confirmation View ───────────────────────────────────────────
 
+const PAYMENT_SESSION_KEY = "afterhours-phase2c-payment";
+
+function readPaymentSession() {
+  try {
+    return sessionStorage.getItem(PAYMENT_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function forgetPaymentSession() {
+  try {
+    sessionStorage.removeItem(PAYMENT_SESSION_KEY);
+  } catch {
+    // The current checkout remains available when browser storage is disabled.
+  }
+}
+
+function watchPaymentSession(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
 interface ConfirmedOrder {
   orderId: string;
   customerName: string;
@@ -295,6 +319,7 @@ interface ConfirmedOrder {
   itemCount: number;
   status: string;
   paymentStatus: string;
+  paymentToken?: string;
   shippingAddress: {
     addressLine: string;
     apartment?: string | null;
@@ -305,7 +330,7 @@ interface ConfirmedOrder {
   createdAt: string;
 }
 
-const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) => (
+const OrderConfirmationView: React.FC<{ order: ConfirmedOrder; onPaid: () => void }> = ({ order, onPaid }) => (
   <div className="min-h-[70vh] bg-[#111111] flex items-center justify-center px-4 py-16">
     <div className="max-w-lg w-full bg-[#161616] border border-[#242424] rounded-[2px] p-6 sm:p-8 space-y-6 text-white animate-in fade-in duration-300">
       <div className="text-center space-y-2">
@@ -313,7 +338,7 @@ const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) =
           <PackageCheck className="w-7 h-7" aria-hidden />
         </div>
         <p className="text-[10px] font-semibold tracking-[0.25em] uppercase text-[#D94A36]">
-          ORDER CONFIRMED • PENDING PAYMENT
+          {order.paymentStatus === "paid" ? "ORDER CONFIRMED • TEST PAYMENT VERIFIED" : "ORDER CONFIRMED • PENDING PAYMENT"}
         </p>
         <h1 className="font-[family-name:var(--font-display)] text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white">
           Order Logged in Registry
@@ -376,7 +401,9 @@ const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) =
         </div>
       </div>
 
-      {/* Honest Phase 2 Disclaimer Banner */}
+      {order.paymentToken ? (
+        <RazorpayPayment orderId={order.orderId} token={order.paymentToken} onPaid={onPaid} />
+      ) : (
       <div className="p-4 bg-[#1A1814] border border-[#443820] rounded-[2px] space-y-1.5 text-xs">
         <div className="flex items-center gap-2 text-[#F59E0B]">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -391,6 +418,7 @@ const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) =
           in Phase 3. No funds have been debited.
         </p>
       </div>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-3 pt-2">
         <Button variant="primary" size="md" href="/shop" className="w-full justify-center">
@@ -408,6 +436,7 @@ const OrderConfirmationView: React.FC<{ order: ConfirmedOrder }> = ({ order }) =
 
 export const CheckoutContent: React.FC = () => {
   const { cart, cartSubtotal, cartCount, clearCart } = useStore();
+  const resume = useSyncExternalStore(watchPaymentSession, readPaymentSession, () => null);
 
   const [form, setForm] = useState<ShippingForm>({
     fullName: "",
@@ -424,6 +453,7 @@ export const CheckoutContent: React.FC = () => {
   // touched tracks which fields have been blurred at least once for UX
   const [touched, setTouched] = useState<Partial<Record<keyof ShippingForm, boolean>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<ConfirmedOrder | null>(null);
@@ -465,7 +495,7 @@ export const CheckoutContent: React.FC = () => {
   const handleSubmit = useCallback(
     (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
-      if (isSubmitting) return;
+      if (submitting.current) return;
 
       // Mark all fields touched so errors surface
       setTouched({
@@ -487,6 +517,7 @@ export const CheckoutContent: React.FC = () => {
         return;
       }
 
+      submitting.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
 
@@ -523,13 +554,22 @@ export const CheckoutContent: React.FC = () => {
             const errorMsg =
               data?.error || "We were unable to place your order. Please try again.";
             setSubmitError(errorMsg);
+            submitting.current = false;
             setIsSubmitting(false);
             return;
           }
 
           setConfirmedOrder(data.order);
           setSubmitted(true);
+          if (data.order.paymentToken) {
+            try {
+              sessionStorage.setItem(PAYMENT_SESSION_KEY, `${data.order.orderId}:${data.order.paymentToken}`);
+            } catch {
+              // The current checkout remains available when browser storage is disabled.
+            }
+          }
           clearCart();
+          submitting.current = false;
           setIsSubmitting(false);
         })
         .catch((err) => {
@@ -538,22 +578,38 @@ export const CheckoutContent: React.FC = () => {
               ? err.message
               : "A network error occurred while communicating with the store.";
           setSubmitError(msg);
+          submitting.current = false;
           setIsSubmitting(false);
         });
     },
-    [form, isSubmitting, cart, clearCart]
+    [form, cart, clearCart]
   );
 
   // ── Early returns after all hooks ─────────────────────────────────────────
 
   // Empty cart guard
   if (cart.length === 0 && !submitted) {
+    const [orderId, token] = resume?.split(":") ?? [];
+    if (orderId && token) {
+      return (
+        <div className="min-h-[70vh] bg-[#111111] flex items-center justify-center p-6 text-white">
+          <div className="max-w-lg w-full space-y-4">
+            <h1 className="text-xl font-semibold">Resume Test Payment</h1>
+            <p className="text-sm">Order {orderId}</p>
+            <RazorpayPayment orderId={orderId} token={token} onPaid={forgetPaymentSession} />
+          </div>
+        </div>
+      );
+    }
     return <EmptyCartState />;
   }
 
   // Submitted state
   if (submitted && confirmedOrder) {
-    return <OrderConfirmationView order={confirmedOrder} />;
+    return <OrderConfirmationView order={confirmedOrder} onPaid={() => {
+      forgetPaymentSession();
+      setConfirmedOrder({ ...confirmedOrder, paymentStatus: "paid" });
+    }} />;
   }
 
   return (

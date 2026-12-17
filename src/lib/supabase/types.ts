@@ -1,3 +1,5 @@
+import type { PaymentStatus } from "@/types";
+
 export type Json =
   | string
   | number
@@ -82,8 +84,13 @@ export interface Database {
           shipping_cost: number;
           total_amount: number;
           status: "pending" | "processing" | "shipped" | "delivered" | "cancelled";
-          payment_status: "unpaid" | "paid" | "failed";
+          payment_status: PaymentStatus;
           payment_id: string | null;
+          razorpay_order_id: string | null;
+          razorpay_creation_started_at: string | null;
+          razorpay_attempt_id: string | null;
+          razorpay_status: "authorized" | "failed" | "captured" | null;
+          paid_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -96,8 +103,13 @@ export interface Database {
           shipping_cost: number;
           total_amount: number;
           status?: "pending" | "processing" | "shipped" | "delivered" | "cancelled";
-          payment_status?: "unpaid" | "paid" | "failed";
+          payment_status?: PaymentStatus;
           payment_id?: string | null;
+          razorpay_order_id?: string | null;
+          razorpay_creation_started_at?: string | null;
+          razorpay_attempt_id?: string | null;
+          razorpay_status?: "authorized" | "failed" | "captured" | null;
+          paid_at?: string | null;
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["orders"]["Insert"]>;
@@ -174,6 +186,11 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      take_payment_slot: { Args: { p_scope: string; p_limit: number }; Returns: boolean | null };
+      apply_razorpay_payment: {
+        Args: { p_gateway_order: string; p_payment: string; p_state: string; p_amount: number; p_currency: string; p_event: string | null };
+        Returns: string;
+      };
       create_order_atomic: {
         Args: { p_order: Json; p_items: Json; p_catalog: Json };
         Returns: string;

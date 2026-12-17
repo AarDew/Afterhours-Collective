@@ -2,7 +2,7 @@
 
 - **Current Git Branch**: `main` (tracking `origin/main` at `https://github.com/AarDew/Afterhours-Collective.git`)
 - **Phase 2B Implementation Commit**: `7cd6e08fdb28279ed58642ebf49dfcd3c16ff320` (`7cd6e08`) — *Phase 2B: Persistent order creation with authoritative server pricing*
-- **Current Milestone**. Phase 2B passed browser checkout, live HTTP validation, and PostgreSQL transaction and permission checks on the separate Free-plan `afterhours-collective-test` project. Phase 2C is ready to begin when approved.
+- **Current Milestone**. Phase 2B passed browser checkout, live HTTP validation, and PostgreSQL transaction and permission checks on the separate Free-plan `afterhours-collective-test` project. Phase 2C test payment code is implemented locally. Applying the test migration and running gateway checks await approval. See [Razorpay test setup](RAZORPAY_TEST.md).
 - **Next Milestone**: **Phase 2C / Phase 3** (Razorpay Payment Gateway Integration, Signature Verification & Webhooks)
 
 ---
@@ -71,5 +71,5 @@
 - **Dependency audit**. The full `npm audit` reported zero vulnerabilities after updating `cross-spawn`, `minimatch`, the TypeScript ESLint dependency chain, and `semver`. [Semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
 
 ### Phase 2C / Phase 3: Razorpay Payment Integration
-- **Status**: **Planned (Not Implemented)**.
-- **Current State**: Zero Razorpay packages, env vars, payment routes, or webhook handlers exist in the codebase. `orders.payment_status` stays `'unpaid'` and `orders.payment_id` stays `null`.
+- **Status**. Test-mode implementation is ready for database and gateway verification. It uses the Razorpay HTTP API and hosted Checkout script without a new dependency.
+- **Next step**. Apply migration 002 to the approved test project and verify the payment state machine and live test-mode checkout. [Setup and verification](RAZORPAY_TEST.md)

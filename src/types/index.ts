@@ -1,3 +1,5 @@
+export type PaymentStatus = "unpaid" | "paid" | "failed";
+
 export type ProductType =
   | "poster"
   | "framed-poster"

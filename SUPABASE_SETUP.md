@@ -208,3 +208,7 @@ SELECT has_function_privilege('anon', 'public.create_order_atomic(jsonb,jsonb,js
 
 4. Confirm the URL includes the test ref, any preexisting Supabase environment variables in the launch shell are cleared, and `git check-ignore .env.local` lists the file. Restart the dev server after changing credentials. Keep the file out of chat and commits.
 5. Run `npm ci` and `npm run dev` from the test copy. Follow the [checkout smoke test](docs/TESTING.md#phase-2b-checkout-smoke-test) using synthetic catalog and contact data. Verify rollback and RPC permissions before clearing the synthetic records. Use only the test ref for these steps.
+
+## Phase 2C Razorpay Test Mode
+
+The [Phase 2C migration and setup guide](docs/RAZORPAY_TEST.md) covers the test-only payment schema, service-role grants, and gateway settings. Apply migration 002 after migration 001 on the approved test project.

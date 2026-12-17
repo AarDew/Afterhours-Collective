@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { paymentConfig } from "@/lib/payments/razorpay";
+import { amountInPaise, issueToken } from "@/lib/payments/security";
 import { NextResponse } from "next/server";
 import { FREE_SHIPPING_THRESHOLD, INDIAN_STATES, PINCODE_RE, STANDARD_SHIPPING_FEE } from "@/lib/checkout";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -125,6 +127,13 @@ export async function POST(request: Request) {
     const adminClient = createAdminClient();
     if (!adminClient) return failure("Store checkout service is temporarily unavailable.", 503);
 
+    const payments = paymentConfig();
+    if (payments) {
+      const slot = await adminClient.rpc("take_payment_slot", { p_scope: "test-checkout", p_limit: 60 });
+      if (slot.error) return failure("Test checkout is unavailable.", 503);
+      if (!slot.data) return NextResponse.json({ success: false, error: "Too many checkouts. Try again in a minute." }, { status: 429, headers: { "Retry-After": "60" } });
+    }
+
     const { data: products, error: catalogError } = await adminClient
       .from("products")
       .select("id,title,price,in_stock,sizes,variants")
@@ -185,6 +194,13 @@ export async function POST(request: Request) {
     const subtotal = subtotalPaise / 100;
     const shippingCost = shippingPaise / 100;
     const totalAmount = (subtotalPaise + shippingPaise) / 100;
+    if (payments) {
+      try {
+        amountInPaise(totalAmount);
+      } catch {
+        return failure("This order total is outside the supported payment range.");
+      }
+    }
     const shippingAddress = { addressLine, apartment: apartment || null, city, state, pincode };
 
     const { data: createdAt, error } = await adminClient.rpc("create_order_atomic", {
@@ -212,8 +228,9 @@ export async function POST(request: Request) {
       order: {
         orderId, customerName: fullName, customerEmail: email, subtotal, shippingCost, totalAmount,
         itemCount, status: "pending", paymentStatus: "unpaid", shippingAddress, createdAt,
+        ...(payments ? { paymentToken: issueToken(payments.secret, orderId) } : {}),
       },
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     console.error("[Checkout] Unexpected failure preparing order");
     return failure("An unexpected error occurred while placing your order. Please try again.", 500);

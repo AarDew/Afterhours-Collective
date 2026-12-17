@@ -8,7 +8,7 @@ Welcome to **Afterhours Collective**. This document is your self-contained start
 
 **Afterhours Collective** is an India-focused (`INR / ₹`), design-led pop-culture physical collectibles storefront built on **Next.js 16.4.2 (App Router)**, **React 19.3.0**, **Tailwind CSS v4**, and **Supabase (PostgreSQL + RLS)**.
 - **Product Lines**: Dual-state Illuminated Reveal Frames, Framed Art Posters, Archival Art Posters, and 3D-Printed Resin Figures.
-- **Current Milestone**: **Phase 2B Complete** — Storefront UI, Supabase-backed catalog (`/shop`, `/products/[slug]`), and authoritative server-side order creation (`POST /api/checkout`) are implemented. **Razorpay payment processing (Phase 2C / Phase 3) is NOT implemented yet.**
+- **Current Milestone**: **Phase 2B Complete** — Storefront UI, Supabase-backed catalog (`/shop`, `/products/[slug]`), and authoritative server-side order creation (`POST /api/checkout`) are implemented. **Phase 2C test payments are implemented locally.** Test migration and gateway verification await approval. See [Razorpay test setup](RAZORPAY_TEST.md).
 
 ---
 

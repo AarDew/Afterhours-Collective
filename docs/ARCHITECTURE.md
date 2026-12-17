@@ -145,7 +145,7 @@ sequenceDiagram
 
 ## 7. Planned Payment Verification Workflow (Phase 2C / Phase 3)
 
-> **Not yet implemented.** Target architecture for Razorpay integration:
+> The test-mode increment uses a separate scoped payment route and atomic webhook reconciliation. See [the current implementation](RAZORPAY_TEST.md). The diagram below records the original target architecture.
 
 ```mermaid
 sequenceDiagram

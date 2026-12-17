@@ -6,6 +6,8 @@ This roadmap is prioritized and dependency-aware. **Do not implement items out o
 
 ## Priority 1 — Phase 2C: Razorpay Payment Integration & Verification
 
+Test-mode code is implemented locally. [Migration, setup and test instructions](RAZORPAY_TEST.md).
+
 - **Objective**: Enable real INR payments via Razorpay (UPI, Cards, Netbanking) while preserving server-authoritative pricing and preventing spoofed payment confirmations.
 - **Dependencies**: Phase 2B (`POST /api/checkout`, `public.orders`, `public.order_items`).
 - **Deliverables**:
